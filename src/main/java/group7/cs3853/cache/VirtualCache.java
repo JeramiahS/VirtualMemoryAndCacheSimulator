@@ -368,7 +368,7 @@ public class VirtualCache {
         final long totalSimulationCycles = this.totalCycles + pageFaultCycles;
         // Calculate CPI
         final double cpi = (double) totalSimulationCycles / this.totalInstructions;
-        System.out.printf("CPI:                 %.2f Cycles/Instruction (%d)\n", cpi, totalSimulationCycles);
+        System.out.printf("CPI:                 %.2f Cycles/Instruction (%d)\n", cpi, totalInstructions);
         this.totalCacheBlocksUsed = getTotalCacheBlocksUsed();
         long totalCacheBlocks = getTotalNumberOfBlocks();
         long unusedCacheBlocks = totalCacheBlocks - this.totalCacheBlocksUsed;

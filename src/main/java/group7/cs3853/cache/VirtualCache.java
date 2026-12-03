@@ -20,6 +20,8 @@ public class VirtualCache {
     protected int totalCompulsoryMisses;
     protected int totalConflictMisses;
     protected int totalCacheBlocksUsed;
+    protected long totalCycles;
+    protected long totalInstructions;
 
     // Private constructor to prevent object creation from outside the class
     private VirtualCache(int sizeKB, int blockSizeBytes, int associativity, String replacementPolicy, int physicalMemMB) {
@@ -38,6 +40,8 @@ public class VirtualCache {
         this.totalCompulsoryMisses = (0);
         this.totalConflictMisses = (0);
         this.totalCacheBlocksUsed = 0;
+        this.totalCycles = 0;
+        this.totalInstructions = 0;
     }
 
     // Ensure a Cache object can only be created from cmd line args
@@ -212,7 +216,7 @@ public class VirtualCache {
         this.totalCompulsoryMisses += 1;
         final CacheRow row = cpuCache.computeIfAbsent(
                 indexBits,
-                k -> new CacheRow(this.associativity, this.replacementPolicy)
+                _ -> new CacheRow(this.associativity, this.replacementPolicy)
         );
         if (row.blocksAreFull()) {
             row.evictAndReplaceCacheBlock(tagBits);
@@ -230,42 +234,88 @@ public class VirtualCache {
         executeSimulation(memoryAccesses, 0);
     }
 
-    public void executeSimulation (ArrayList<MemoryAccess> memoryAccesses, int processId) {
+    public void executeSimulation(ArrayList<MemoryAccess> memoryAccesses, int processId) {
 
         for (MemoryAccess memoryAccess : memoryAccesses) {
-            // Determine the start and end virtual addresses based on number of bytes read at the start address
+
+            // Determine the start and end virtual addresses
             final long startingVirtualAddress = memoryAccess.virtualAddress();
             final long endVirtualAddress = startingVirtualAddress + (memoryAccess.bytesRead() - 1L);
 
-            // Determine the cache indexes accessed based on the start and end addresses
+            // Determine the cache blocks accessed
             final long firstBlockNumber = startingVirtualAddress >>> this.getOffsetBits();
             final long lastBlockNumber = endVirtualAddress >>> this.getOffsetBits();
 
-            // Store the appropriate amount of bytes read based on memory address origin
-            if (memoryAccess.origin().equals("EIP")) addToInstructionBytesRead(memoryAccess.bytesRead());
-            else addToSrcDstBytesRead(memoryAccess.bytesRead());
+            // Determine the type of memory access
+            if (memoryAccess.origin().equals("EIP")) {
 
-            // Check the cache for each index accessed
-            for (long blockNumber = firstBlockNumber; blockNumber <= lastBlockNumber; blockNumber++) {
+                addToInstructionBytesRead(memoryAccess.bytesRead());
+
+                // Count the instruction and its execution cycles
+                this.totalInstructions++;
+                this.totalCycles += 2;
+
+            } else {
+
+                addToSrcDstBytesRead(memoryAccess.bytesRead());
+
+                // Calculate effective address
+                this.totalCycles += 1;
+            }
+
+            // Calculate the number of cycles required for cache miss
+            final long missCycles =
+                    4L * ((this.blockSizeBytes + 3L) / 4L);
+
+            // Check the cache for each block accessed
+            for (long blockNumber = firstBlockNumber;
+                 blockNumber <= lastBlockNumber;
+                 blockNumber++) {
+
                 incrementTotalCacheAccesses();
 
-                // Extract the memory address and the corresponding index and tag bits
+                // Extract the memory address along with its index and tag
                 final long address = blockNumber << this.getOffsetBits();
-                final long indexBits = extractIndexBitsFromVirtualAddress(address);
-                final long tagBits = extractTagBitsFromVirtualAddress(address) | (Integer.toUnsignedLong(processId) << 32);
 
-                // Check the cache
+                final long indexBits = extractIndexBitsFromVirtualAddress(address);
+
+                final long tagBits =
+                        extractTagBitsFromVirtualAddress(address)
+                                | (Integer.toUnsignedLong(processId) << 32);
+
+                // Check cache
                 if (isValidBitSetAtIndex(indexBits)) {
+
                     if (isCacheHit(indexBits, tagBits)) {
+
+                        // Cache hit: 1 clock cycle
                         incrementTotalCacheHits();
+                        this.totalCycles += 1;
+
                     } else if (!rowIsFull(indexBits)) {
+
+                        // Compulsory miss
                         handleCompulsoryMiss(indexBits, tagBits);
+
+                        // Cache miss: memory access cycles
+                        this.totalCycles += missCycles;
+
                     } else {
+
+                        // Conflict miss
                         handleConflictMiss(indexBits, tagBits);
+
+                        // Cache miss: memory access cycles
+                        this.totalCycles += missCycles;
                     }
+
                 } else {
-                    // The index is invalid, handle the compulsory miss
+
+                    // Compulsory miss
                     handleCompulsoryMiss(indexBits, tagBits);
+
+                    // Cache miss: memory access cycles
+                    this.totalCycles += missCycles;
                 }
             }
         }
@@ -280,6 +330,14 @@ public class VirtualCache {
         return virtualAddress >>> (this.getOffsetBits() + this.getIndexBits());
     }
 
+    private int getTotalCacheBlocksUsed() {
+        int usedBlocks = 0;
+        for (CacheRow row : cpuCache.values()) {
+            usedBlocks += row.blocks.size();
+        }
+        return usedBlocks;
+    }
+
     public void printCalculatedValues () {
         System.out.print("***** Cache Calculated Values *****\n\n");
         System.out.printf("Total # Blocks:                %d\n", getTotalNumberOfBlocks());
@@ -291,7 +349,7 @@ public class VirtualCache {
         System.out.printf("Cost:                          $%.2f @ $%.2f per KB\n\n", getImplementationCost(), cost_per_kb);
     }
 
-    public void printSimulationResults (int virtualPagesMapped) {
+    public void printSimulationResults(int virtualPagesMapped, int pageFaults) {
         System.out.print("***** CACHE SIMULATION RESULTS *****\n\n");
         System.out.printf("Total Cache Accesses:  %d (%d addresses)\n", this.totalCacheAccesses, virtualPagesMapped);
         System.out.printf("--- Instruction Bytes: %d\n", this.totalInstructionBytesRead);
@@ -304,10 +362,20 @@ public class VirtualCache {
         final float cacheHitRate = (this.totalCacheHits * 100f) / this.totalCacheAccesses;
         System.out.printf("Hit  Rate:           %.4f%%\n", cacheHitRate);
         System.out.printf("Miss Rate:           %.4f%%\n", 100f - cacheHitRate);
-        // TODO: Finish this print statement
-        System.out.printf("CPI:                 %d PLACEHOLDER\n", 0);
-        // TODO: Finish this print statement
-        System.out.printf("Unused Cache Space:  %.2f / %.2f = %.2f%% Waste: $%.2f/chip PLACEHOLDER\n", 0f, 0f, 0f, 0f);
-        System.out.printf("Unused Cache Blocks: %d / %d\n\n", this.totalCacheBlocksUsed, this.getTotalNumberOfBlocks());
+        // Add 100 cycles for every page fault
+        final long pageFaultCycles = pageFaults * 100L;
+        // Calculate total cycles + page faults
+        final long totalSimulationCycles = this.totalCycles + pageFaultCycles;
+        // Calculate CPI
+        final double cpi = (double) totalSimulationCycles / this.totalInstructions;
+        System.out.printf("CPI:                 %.2f Cycles/Instruction (%d)\n", cpi, totalSimulationCycles);
+        this.totalCacheBlocksUsed = getTotalCacheBlocksUsed();
+        long totalCacheBlocks = getTotalNumberOfBlocks();
+        long unusedCacheBlocks = totalCacheBlocks - this.totalCacheBlocksUsed;
+        double unusedPercentage = (double) unusedCacheBlocks / totalCacheBlocks;
+        double unusedCacheSpace = getImplementationMemoryKB() * unusedPercentage;
+        double wastedCost = getImplementationCost() * unusedPercentage;
+        System.out.printf("Unused Cache Space:  %.2f / %.2f = %.2f%% Waste: $%.2f/chip\n", unusedCacheSpace, getImplementationMemoryKB(), unusedPercentage * 100, wastedCost);
+        System.out.printf("Unused Cache Blocks: %d / %d\n\n", unusedCacheBlocks, totalCacheBlocks);
     }
 }

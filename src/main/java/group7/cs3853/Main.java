@@ -77,7 +77,10 @@ public class Main {
             data.printResultsForTraceFile(virtualMemory.getPageTableEntryBits());
         }
 
-        virtualCache.printSimulationResults(virtualMemory.totalVirtualPagesMapped);
+        virtualCache.printSimulationResults(
+                virtualMemory.totalVirtualPagesMapped,
+                virtualMemory.totalPageFaults
+        );
     }
 
     public static void printUsageInstructions () {

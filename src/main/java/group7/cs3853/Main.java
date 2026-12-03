@@ -67,6 +67,7 @@ public class Main {
             virtualMemory.storeSimulationResults(data);
         }
 
+        // Execute the cache simulation for each trace file
         for (int processId = 0; processId < traceFiles.size(); processId++) {
             virtualCache.executeSimulation(traceFiles.get(processId).memoryAccesses, processId);
         }

@@ -230,10 +230,6 @@ public class VirtualCache {
         cpuCache.get(indexBits).evictAndReplaceCacheBlock(tagBits);
     }
 
-    public void executeSimulation (ArrayList<MemoryAccess> memoryAccesses) {
-        executeSimulation(memoryAccesses, 0);
-    }
-
     public void executeSimulation(ArrayList<MemoryAccess> memoryAccesses, int processId) {
 
         for (MemoryAccess memoryAccess : memoryAccesses) {
@@ -279,9 +275,7 @@ public class VirtualCache {
 
                 final long indexBits = extractIndexBitsFromVirtualAddress(address);
 
-                final long tagBits =
-                        extractTagBitsFromVirtualAddress(address)
-                                | (Integer.toUnsignedLong(processId) << 32);
+                final long tagBits = extractTagBitsFromVirtualAddress(address) | (Integer.toUnsignedLong(processId) << 32);
 
                 // Check cache
                 if (isValidBitSetAtIndex(indexBits)) {
